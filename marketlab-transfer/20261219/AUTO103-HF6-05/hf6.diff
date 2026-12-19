@@ -1,0 +1,93 @@
+--- ../hf5.py	2026-12-19 01:03:37.675400434 +0700
++++ strategy.py	2026-12-19 11:38:28.757064906 +0700
+@@ -1172,7 +1172,7 @@
+      gy(A[4]==q+1 and(A[0]not in B or A[3]>B[A[0]][3]),'COLUMN_ORIGIN')
+  def wrap(self,meta,observer):
+   return aC(rule=hg,identity=self.identity,meta=meta,generation=i9(meta),science=jD(observer))
+-hg='RANK48-ALT8-DYNAMIC-S104-HF5';g9='RANK48-ALT8-DYNAMIC';EXECUTION_ENABLED=True;EPOCH_APPROVED=True;af='a93_binding';gq='a93_lifecycle';fP='a93_cut_intent';ag=ct;gs=774144;ht=60000;iz=101*3600000
++hg='RANK48-ALT8-DYNAMIC-S104-HF5';g9='RANK48-ALT8-DYNAMIC';EXECUTION_ENABLED=False;EPOCH_APPROVED=True;af='a93_binding';gq='a93_lifecycle';fP='a93_cut_intent';ag=ct;gs=774144;ht=60000;iz=101*3600000
+ class iF:
+  __enter__=__exit__=lambda s,*a:None
+ ZCX=iF()
+@@ -1661,7 +1661,7 @@
+   gy(verified.get(_X)and science.get(eG)and not science.get(_O)and science.get(_r)==bI,'PUBLICATION_NOT_READY');G=plan[ge];q=plan[_z];gy(G+gG*1000<=a<G+gv and G==EP[_S]+q*gv,'PUBLICATION_EXPIRED');B=gx(gl,EP[_S]);gy(ji(state,B),'PUBLICATION_BINDING');J,M=gQ(state,B);gy(J and not M and J[0][_z]==q and ju(state,B,fP)is None,'PUBLICATION_HEAD');j=state.get(fQ)or{};gy(j.get(f3)==bj and j.get(_z)==q,'PUBLICATION_JOURNAL');H=J[2];D=science[_c];gy(D[_z]==q and D[e9]==H[_c][_e]and D[_a]==H[_a],'PUBLICATION_SEAL');N=ju(state,B,gq);K=H[_d];R=ay(iX(N,r)for r in K);b=jz(H[_c],B.epoch,[r[0]for r in K]);I=science[c4];E=b.core;z=E.signal
+   if J[0][_s]>1:gy(z[_u]==J[0][_u]and z[cH]==N[do]and z[e8]==B.identity,'ORIGIN_DRIFT')
+   else:gy(not z,'BOOTSTRAP_SIGNAL')
+-  gy(I==io(b,jJ(E,B.epoch),q,{},None),'PUBLICATION_FRAME');return{_X:R,f2:''if R else'PUBLICATION_ROSTER',_z:q,e9:D[e9],_j:aH(I[_j])if R else 0,_E:R and I[_E],dC:not R}
++  gy(I==io(b,jJ(E,B.epoch),q,{},None),'PUBLICATION_FRAME');return{_X:R,f2:''if R else'PUBLICATION_ROSTER',_z:q,e9:D[e9],_j:aH(I[_j])if R else 0,_E:R and I[_E],dC:not R,'hf6_cancel':z.get('cancel',{}),'hf6_wait':len(z.get(fy,{}))}
+  except fK as exc:
+   return{_X:False,f2:aO(exc)[:120],_j:0,_E:False}
+ def gE(segment,run,prior_ok,expected,actual):
+@@ -1708,7 +1708,7 @@
+ async def k_stream(symbol,interval,market_type,seg):
+  try:
+   result=kline_stream(symbol=symbol,interval=interval,market_type=market_type)
+-  if seg in(2,3):
++  if seg in(2,3,4):
+    now=utc_now_ms()
+    if jS(result)and jf(result,symbol,interval)and isinstance(result.get('batch'),list)and all(jT(e,symbol,now)for e in result['batch']):
+     drop=result.get(_4,0)
+@@ -2135,7 +2135,7 @@
+  node_results['state_in']={k:sg(k)for k in gw}
+  node_results['scan_plan']=jE(nr['live_gate'],nr['catalog_receipt'],nr['state_in'])
+  sp=nr['scan_plan']
+- pages={}
++ pages={};missing=[]
+  for symbol in sp.get('watch',[]):
+   node_results['entry_sample']=await k_stream(symbol=symbol,interval='1m',market_type='futures',seg=2);pages[symbol]=nr['entry_sample']
+  node_results['fetch_batches']=await fetch_batches(requests=sp['requests'],interval='15m',limit=sp['limit'])
+@@ -2144,8 +2144,35 @@
+   if page.get('dropped')!=0 or page.get('loss_known')is not True or page.get('error'):continue
+   node_results['entry_sample_retry']=await k_stream(symbol=symbol,interval='1m',market_type='futures',seg=3);late=nr['entry_sample_retry']
+   if late.get('dropped')==0 and late.get('loss_known')is True and not late.get('error'):
++   if not page['batch']and not late['batch']:missing.append(symbol)
+    pages[symbol]=dict(batch=page['batch']+late['batch'],dropped=0,loss_known=True)
+   else:pages[symbol]=late
++ if missing and sp[ge]<=utc_now_ms()<sp[ge]+gv-4000:
++  keep={k:nr[k]for k in ('live_gate','catalog_receipt','fetch_catalog','fetch_batches','verify_book')}
++  keep['bind_plan']={'why':nr['bind_plan']['why']}
++  return {'hf6':(keep,sp,pages,missing,F,D,AX,{K7:rg[K7],fV:rg.get(fV,True)},sum(p[fW]for p in B),iM(nr['state_in']),utc_now_ms())}
++ return await finish_scan(nr,sp,pages,F,D,AX,rg,sum(p[fW]for p in B),0)
++@workflow
++async def resume_scan(frame):
++ if not EXECUTION_ENABLED or not EPOCH_APPROVED:return {'dispatch':'OFFLINE_REVIEW'}
++ nr,sp,pages,missing,F,D,AX,rg,probes,prior,start=frame
++ node_results=nr
++ sg=ctx.state.get
++ if not sp[ge]<=start<=utc_now_ms()-3000 or utc_now_ms()>=sp[ge]+gv or prior!={k:sg(k)for k in gw}or EP[_S]!=sp[db]:
++  ctx.log('WARN','HF6_STALE',{'q':sp[_z]})
++  return {'dispatch':'HF6_STALE','new_risk_blocked':True}
++ for symbol in missing:
++  if not start+3000<=utc_now_ms()<sp[ge]+gv:break
++  node_results['entry_sample_late']=await k_stream(symbol=symbol,interval='1m',market_type='futures',seg=4)
++  pages[symbol]=nr['entry_sample_late']
++ node_results['state_in']={k:sg(k)for k in gw}
++ now=utc_now_ms()
++ if not sp[ge]<=start<=now<sp[ge]+gv or now-start<3000 or prior!=nr['state_in']or EP[_S]!=sp[db]:
++  ctx.log('WARN','HF6_STALE',{'q':sp[_z]})
++  return {'dispatch':'HF6_STALE','new_risk_blocked':True}
++ return await finish_scan(nr,sp,pages,F,D,AX,rg,probes,len(missing))
++async def finish_scan(nr,sp,pages,F,D,AX,rg,probes,retries):
++ node_results=nr;sg=ctx.state.get;PF=AX['contract_proofs']
+  node_results['waiting_proof']=await fetch_waiting_proofs(pages=pages,watch=sp.get('watch',{}),cut=sp.get(ge))
+  samples=nr['waiting_proof']['samples']
+  node_results['sample_plan']=dict(sp,samples=samples,first=None)
+@@ -2211,7 +2238,7 @@
+  if ds['ok']:
+   gy(iM(sg(ag))==nr['slot_receipt']['a93_owned_book'],'SLOT_RECEIPT_READBACK')
+  node_results['round_report']=jB(nr['live_gate'],nr['catalog_receipt'],sp,sr,rg,nr['verify_post'])
+- nr['round_report'].update(publication=nr['publication'],rest_symbols=len(D),dispatch_calls=int(ds['ok']),dispatch=ds['kind']+'_RECEIPT_CAPTURED'if ds['ok']else ds[f2],order_probes=sum(p[fW]for p in B),bind=nr['bind_plan']['why'],proofs=len(PF))
++ nr['round_report'].update(publication=nr['publication'],rest_symbols=len(D),dispatch_calls=int(ds['ok']),dispatch=ds['kind']+'_RECEIPT_CAPTURED'if ds['ok']else ds[f2],order_probes=probes,hf6_retry=retries,hf6_watch=len(pages),hf6_samples=len(samples),bind=nr['bind_plan']['why'],proofs=len(PF))
+  nr['round_report']['entry_halt']='AWAITING_TERMINAL'if ds['ok']else ds[f2]
+  ctx.log('INFO','round_report',nr['round_report'])
+  return nr['round_report']
+@@ -2251,6 +2278,9 @@
+    B=None;A=False
+    try:
+     B=await execute_strategy()
++    if isinstance(B,dict)and 'hf6'in B:
++     await asyncio.sleep(3)
++     B=await resume_scan(frame=B['hf6'])
+    except asyncio.CancelledError:
+     raise
+    except Exception as exc:
